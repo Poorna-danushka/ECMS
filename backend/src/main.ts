@@ -2,7 +2,7 @@ import * as dns from 'dns';
 
 // Prefer IPv4 when resolving hostnames so platforms without IPv6 routing (Render) don't try
 // to connect via IPv6 and fail with ENETUNREACH. This runs very early (import order) so
-// it applies before network connections are attempted by providers like nodemailer.
+// it applies before network connections are attempted by external providers.
 try {
   if (typeof (dns as any).setDefaultResultOrder === 'function') {
     (dns as any).setDefaultResultOrder('ipv4first');

@@ -52,11 +52,7 @@ export const appConfig = registerAs('app', () => {
 
     // Persistent Storage Configuration
     db: {
-      host: process.env.DB_HOST || 'localhost',
-      port: parseInt(process.env.DB_PORT ?? '5432', 10),
-      username: required('DB_USERNAME'),
-      password: required('DB_PASSWORD'),
-      name: required('DB_NAME'),
+      url: required('DATABASE_URL'),
     },
 
     // Federated Identity Configuration
@@ -68,12 +64,8 @@ export const appConfig = registerAs('app', () => {
 
     // Automated Notification Configuration
     mail: {
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port: parseInt(process.env.SMTP_PORT ?? '587', 10),
-      secure: process.env.SMTP_SECURE === 'true',
-      user: process.env.SMTP_USER || '',
-      pass: process.env.SMTP_PASS || '',
-      from: process.env.MAIL_FROM || 'Care Home <noreply@carehome.com>',
+      apiKey: process.env.RESEND_API_KEY || '',
+      from: process.env.MAIL_FROM || 'ECMS <onboarding@resend.dev>',
       appUrl: process.env.APP_URL || 'http://localhost:5173',
     },
 

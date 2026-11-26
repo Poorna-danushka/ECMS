@@ -3,7 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 
 import { MailService } from './mail.service';
 
-// Orchestrates the delivery of system-generated notifications and secure communication via SMTP.
+// Orchestrates the delivery of system-generated notifications via Resend.
 @Module({
   imports: [ConfigModule],
   providers: [MailService],

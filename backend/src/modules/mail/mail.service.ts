@@ -1,8 +1,15 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as nodemailer from 'nodemailer';
 
 import { MedicineItem } from '../prescription/entities/prescription.entity';
+
+interface MailOptions {
+  from?: string;
+  to: string | string[];
+  subject: string;
+  html: string;
+  text?: string;
+}
 
 interface CredentialsEmailOpts {
   fullName: string;
@@ -228,49 +235,19 @@ function ctaButton(label: string, href: string): string {
 @Injectable()
 export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
-  private transporter: nodemailer.Transporter;
 
-  constructor(private readonly configService: ConfigService) {
-    const user = this.configService.get<string>('SMTP_USER');
-    const pass = this.configService.get<string>('SMTP_PASS');
+  constructor(private readonly configService: ConfigService) {}
 
-    this.transporter = nodemailer.createTransport({
-      host: this.configService.get<string>('SMTP_HOST') || 'smtp.gmail.com',
-      port: Number(this.configService.get<number>('SMTP_PORT')) || 587,
-      secure: this.configService.get<string>('SMTP_SECURE') === 'true',
-      auth: user && pass ? { user, pass } : undefined,
-      connectionTimeout: 5000, // 5s connection timeout
-      greetingTimeout: 5000,
-      socketTimeout: 5000,
-    });
-  }
-
-  // Verifies mail server connectivity at startup to ensure notification reliability
+  // Checks provider configuration without making a network request during startup.
   async onModuleInit(): Promise<void> {
-    const user = this.configService.get<string>('SMTP_USER');
-    const pass = this.configService.get<string>('SMTP_PASS');
-
-    if (!user || !pass) {
+    if (!this.configService.get<string>('RESEND_API_KEY')) {
       this.logger.warn(
-        'SMTP_USER or SMTP_PASS not set — outgoing email notifications are disabled.',
+        'RESEND_API_KEY not set — outgoing email notifications are disabled.',
       );
       return;
     }
 
-    try {
-      // Guard the verify() call with an explicit timeout to avoid long blocking startup
-      const verifyPromise = this.transporter.verify();
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('SMTP verification timed out after 5s')), 5000),
-      );
-      await Promise.race([verifyPromise, timeoutPromise]);
-      this.logger.log('SMTP transporter verified successfully');
-    } catch (err) {
-      // Do not throw — verification failure should not prevent the app from starting.
-      this.logger.warn(
-        `SMTP verification failed — emails may not send: ${this.errMsg(err)}`,
-      );
-    }
+    this.logger.log('Resend API key configured');
   }
 
   private get systemName(): string {
@@ -282,11 +259,10 @@ export class MailService implements OnModuleInit {
   }
 
   private get defaultFromAddress(): string {
-    const user =
+    return (
       this.configService.get<string>('MAIL_FROM') ||
-      this.configService.get<string>('SMTP_USER') ||
-      '';
-    return `"${this.systemName}" <${user}>`;
+      `${this.systemName} <onboarding@resend.dev>`
+    );
   }
 
   private errMsg(err: unknown): string {
@@ -294,8 +270,40 @@ export class MailService implements OnModuleInit {
   }
 
   // Provides a generic entry point for dispatching custom email payloads
-  async sendMail(options: nodemailer.SendMailOptions): Promise<void> {
-    await this.transporter.sendMail(options);
+  async sendMail(options: MailOptions): Promise<void> {
+    const apiKey = this.configService.get<string>('RESEND_API_KEY');
+    if (!apiKey) {
+      throw new Error('RESEND_API_KEY is not configured.');
+    }
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: options.from || this.defaultFromAddress,
+        to: Array.isArray(options.to)
+          ? options.to.map((address) => this.emailAddress(address))
+          : this.emailAddress(options.to),
+        subject: options.subject,
+        html: options.html,
+        ...(options.text ? { text: options.text } : {}),
+      }),
+    });
+
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(
+        `Resend request failed with status ${response.status}: ${details}`,
+      );
+    }
+  }
+
+  private emailAddress(address: string): string {
+    const formattedAddress = address.match(/<([^<>]+)>$/);
+    return formattedAddress ? formattedAddress[1].trim() : address.trim();
   }
 
   // Delivers login access to new users to enable immediate system onboarding
@@ -313,7 +321,7 @@ export class MailService implements OnModuleInit {
     });
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: this.defaultFromAddress,
         to: `"${fullName}" <${email}>`,
         subject: `Your ${role} Account — ${this.systemName}`,
@@ -336,7 +344,7 @@ export class MailService implements OnModuleInit {
     const html = this.buildPasswordResetHtml({ fullName, email, tempPassword });
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: this.defaultFromAddress,
         to: `"${fullName}" <${email}>`,
         subject: `Temporary Password — ${this.systemName}`,
@@ -369,7 +377,7 @@ export class MailService implements OnModuleInit {
     });
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: `"${this.systemName}" <${systemEmail}>`,
         to: `"${recipientName}" <${recipientEmail}>`,
         subject: `Re: Your Enquiry — ${this.systemName}`,
@@ -390,7 +398,7 @@ export class MailService implements OnModuleInit {
     const html = this.buildPrescriptionHtml(opts);
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: this.defaultFromAddress,
         to: `"${opts.familyMemberName}" <${opts.to}>`,
         subject: `Prescription Update for ${opts.patientName} — ${this.systemName}`,
@@ -413,7 +421,7 @@ export class MailService implements OnModuleInit {
     const html = this.buildLoginNotificationHtml({ fullName, email, ...opts });
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: this.defaultFromAddress,
         to: `"${fullName}" <${email}>`,
         subject: `Security Notice — New Login to Your Account`,
@@ -435,7 +443,7 @@ export class MailService implements OnModuleInit {
       opts.serviceType === 'appointment' ? 'Doctor Appointment' : 'Care Plan';
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: this.defaultFromAddress,
         to: `"${opts.familyMemberName}" <${opts.to}>`,
         subject: `Payment Confirmation — ${serviceLabel} | ${this.systemName}`,
@@ -701,10 +709,10 @@ export class MailService implements OnModuleInit {
   private buildLoginNotificationHtml(opts: LoginNotificationOpts): string {
     const { fullName, role, loginTime, phone, contactEmail } = opts;
     const year = new Date().getFullYear();
-    const fallbackEmail =
-      this.configService.get<string>('MAIL_FROM') ||
-      this.configService.get<string>('SMTP_USER') ||
-      '';
+    const configuredFrom = this.configService.get<string>('MAIL_FROM');
+    const fallbackEmail = configuredFrom
+      ? this.emailAddress(configuredFrom)
+      : '';
     const displayEmail = contactEmail || fallbackEmail;
     const displayPhone = phone || '';
     const roleLabel =
@@ -981,7 +989,7 @@ export class MailService implements OnModuleInit {
       : `Database Backup Failed — ${opts.backupName}`;
 
     try {
-      await this.transporter.sendMail({
+      await this.sendMail({
         from: this.defaultFromAddress,
         to: email,
         subject,

@@ -1,26 +1,27 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { MailService } from './mail.service';
-import * as nodemailer from 'nodemailer';
-
-jest.mock('nodemailer');
 
 describe('MailService', () => {
   let service: MailService;
+  const mockFetch = jest.spyOn(global, 'fetch');
 
-  const mockTransporter = {
-    verify: jest.fn().mockResolvedValue(true),
-    sendMail: jest.fn().mockResolvedValue({ messageId: 'test-id' }),
-  };
+  interface ResendPayload {
+    from: string;
+    to: string | string[];
+    subject: string;
+    html: string;
+  }
+
+  const sentEmail = (): ResendPayload =>
+    JSON.parse(
+      String(mockFetch.mock.calls[0][1]?.body),
+    ) as ResendPayload;
 
   const mockConfigService = {
     get: jest.fn().mockImplementation((key: string) => {
       const config: Record<string, any> = {
-        SMTP_HOST: 'smtp.test.com',
-        SMTP_PORT: 587,
-        SMTP_SECURE: 'false',
-        SMTP_USER: 'test@test.com',
-        SMTP_PASS: 'password',
+        RESEND_API_KEY: 'test-resend-key',
         SYSTEM_NAME: 'Test System',
         APP_URL: 'http://localhost:3000',
         MAIL_FROM: 'no-reply@test.com',
@@ -30,7 +31,7 @@ describe('MailService', () => {
   };
 
   beforeEach(async () => {
-    (nodemailer.createTransport as jest.Mock).mockReturnValue(mockTransporter);
+    mockFetch.mockResolvedValue(new Response(null, { status: 200 }));
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -48,29 +49,50 @@ describe('MailService', () => {
 
   // ─── onModuleInit ─────────────────────────────────────────────────────────
   describe('onModuleInit', () => {
-    it('should verify the transporter on module init', async () => {
+    it('should not make a network request on module init', async () => {
       await service.onModuleInit();
-      expect(mockTransporter.verify).toHaveBeenCalled();
-    });
-
-    it('should not throw when transporter verification fails', async () => {
-      mockTransporter.verify.mockRejectedValueOnce(
-        new Error('Connection failed'),
-      );
-      await expect(service.onModuleInit()).resolves.toBeUndefined();
+      expect(mockFetch).not.toHaveBeenCalled();
     });
   });
 
   // ─── sendMail ─────────────────────────────────────────────────────────────
   describe('sendMail', () => {
-    it('should delegate to transporter.sendMail', async () => {
+    it('should send an authenticated Resend request', async () => {
       const opts = {
         to: 'user@test.com',
         subject: 'Test',
         html: '<p>Test</p>',
       };
       await service.sendMail(opts);
-      expect(mockTransporter.sendMail).toHaveBeenCalledWith(opts);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://api.resend.com/emails',
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer test-resend-key',
+            'Content-Type': 'application/json',
+          },
+        }),
+      );
+      expect(sentEmail()).toEqual({
+        from: 'no-reply@test.com',
+        to: 'user@test.com',
+        subject: 'Test',
+        html: '<p>Test</p>',
+      });
+    });
+
+    it('should reject when Resend rejects the request', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response('Invalid API key', { status: 401 }),
+      );
+      await expect(
+        service.sendMail({
+          to: 'user@test.com',
+          subject: 'Test',
+          html: '<p>Test</p>',
+        }),
+      ).rejects.toThrow('Resend request failed with status 401');
     });
   });
 
@@ -83,9 +105,9 @@ describe('MailService', () => {
         'Doctor',
         'tempPw123',
       );
-      expect(mockTransporter.sendMail).toHaveBeenCalled();
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
-      expect(mail.to).toContain('user@test.com');
+      expect(mockFetch).toHaveBeenCalled();
+      const mail = sentEmail();
+      expect(mail.to).toBe('user@test.com');
       expect(mail.subject).toContain('Doctor');
       expect(mail.html).toContain('tempPw123');
     });
@@ -97,7 +119,7 @@ describe('MailService', () => {
         'Admin',
         'pw456',
       );
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('Jane Smith');
     });
   });
@@ -110,8 +132,8 @@ describe('MailService', () => {
         'John',
         'resetPw123',
       );
-      expect(mockTransporter.sendMail).toHaveBeenCalled();
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      expect(mockFetch).toHaveBeenCalled();
+      const mail = sentEmail();
       expect(mail.to).toContain('user@test.com');
       expect(mail.subject).toContain('Temporary Password');
       expect(mail.html).toContain('resetPw123');
@@ -119,7 +141,7 @@ describe('MailService', () => {
 
     it('should include the user name in the email body', async () => {
       await service.sendPasswordResetEmail('user@test.com', 'Alice', 'pw789');
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('Alice');
     });
   });
@@ -135,8 +157,8 @@ describe('MailService', () => {
         '+123456789',
         'admin@test.com',
       );
-      expect(mockTransporter.sendMail).toHaveBeenCalled();
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      expect(mockFetch).toHaveBeenCalled();
+      const mail = sentEmail();
       expect(mail.to).toContain('user@test.com');
       expect(mail.subject).toContain('Re: Your Enquiry');
       expect(mail.html).toContain('Here is my reply');
@@ -151,7 +173,7 @@ describe('MailService', () => {
         '123',
         'admin@test.com',
       );
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('Original content');
     });
   });
@@ -180,8 +202,8 @@ describe('MailService', () => {
 
     it('should send prescription notification with medicine details', async () => {
       await service.sendPrescriptionNotification(baseOpts);
-      expect(mockTransporter.sendMail).toHaveBeenCalled();
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      expect(mockFetch).toHaveBeenCalled();
+      const mail = sentEmail();
       expect(mail.to).toContain('family@test.com');
       expect(mail.subject).toContain('John Patient');
       expect(mail.html).toContain('Panadol');
@@ -189,13 +211,13 @@ describe('MailService', () => {
 
     it('should include doctor name in notification body', async () => {
       await service.sendPrescriptionNotification(baseOpts);
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('Dr. Smith');
     });
 
     it('should include patient name in notification body', async () => {
       await service.sendPrescriptionNotification(baseOpts);
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('John Patient');
     });
 
@@ -221,7 +243,7 @@ describe('MailService', () => {
         },
       };
       await service.sendPrescriptionNotification(multiMedOpts);
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('Amoxicillin');
     });
 
@@ -250,7 +272,7 @@ describe('MailService', () => {
         },
       };
       await service.sendPrescriptionNotification(continuedOpts);
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('PREVIOUS PRESCRIPTION');
       expect(mail.html).toContain('Paracetamol');
       expect(mail.html).toContain('CONTINUED / NEW PRESCRIPTION');
@@ -276,7 +298,7 @@ describe('MailService', () => {
         },
       };
       await service.sendPrescriptionNotification(replacedOpts);
-      const mail = mockTransporter.sendMail.mock.calls[0][0];
+      const mail = sentEmail();
       expect(mail.html).toContain('CANCELLED');
       expect(mail.html).toContain('OldDrug');
       expect(mail.html).toContain('NewDrug');

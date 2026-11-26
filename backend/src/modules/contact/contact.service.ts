@@ -185,7 +185,9 @@ export class ContactService {
       msg.reply ?? '',
       msg.message,
       info.phonePrimary ?? '',
-      info.email ?? process.env.SMTP_USER ?? '',
+      info.email ??
+        process.env.MAIL_FROM?.match(/<([^<>]+)>/)?.[1] ??
+        '',
     );
   }
 }

@@ -46,7 +46,7 @@ ecms/
 - **Payments** — family submits payments; admin approves and tracks history
 - **Bookings** — manage caregiver bookings and scheduling
 - **Contact** — public contact form; admin manages contact info and messages
-- **Mail** — automated email notifications via SMTP (nodemailer)
+- **Mail** — automated email notifications via Resend
 - **Profile Management** — all roles can update their profile and avatar
 
 ---
@@ -61,7 +61,7 @@ ecms/
 | [PostgreSQL](https://www.postgresql.org/) | Relational database |
 | [JWT + cookie-parser](https://github.com/auth0/node-jsonwebtoken) | Session management via HttpOnly cookies |
 | [Firebase Admin SDK](https://firebase.google.com/docs/admin/setup) | Google OAuth token verification |
-| [Nodemailer](https://nodemailer.com/) | Email delivery (SMTP) |
+| [Resend](https://resend.com/) | Email delivery |
 | [Helmet](https://helmetjs.github.io/) | HTTP security headers |
 | [NestJS Throttler](https://docs.nestjs.com/security/rate-limiting) | Rate limiting |
 | [bcrypt](https://github.com/kelektiv/node.bcrypt.js) | Password hashing |
@@ -85,17 +85,17 @@ ecms/
 
 ### Prerequisites
 - Node.js ≥ 18
-- PostgreSQL running locally
+- A Neon PostgreSQL database
 - A Firebase project (for Google OAuth)
-- A Gmail SMTP app password (for email)
+- A Resend API key (for email)
 
 ---
 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/Chamalka-heshi/Elderly-Home-Care-Management-System.git
-cd Elderly-Home-Care-Management-System
+git clone https://github.com/Poorna-danushka/ECMS.git
+cd ECMS
 ```
 
 ---
@@ -110,12 +110,8 @@ npm install
 Create a `.env` file in `backend/`:
 
 ```env
-# Database
-DB_HOST=localhost
-DB_PORT=5432
-DB_USERNAME=postgres
-DB_PASSWORD=your_db_password
-DB_NAME=ecms
+# Neon PostgreSQL
+DATABASE_URL=postgresql://user:password@your-neon-host/ecms?sslmode=require&channel_binding=require
 
 # JWT
 JWT_SECRET=your_jwt_secret_key
@@ -126,12 +122,9 @@ PORT=3000
 NODE_ENV=development
 SYSTEM_NAME=Care Home Management System
 
-# SMTP (Gmail)
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=your_email@gmail.com
-SMTP_PASS=your_gmail_app_password
+# Resend
+RESEND_API_KEY=your_resend_api_key
+MAIL_FROM=ECMS <onboarding@resend.dev>
 
 # Firebase Admin SDK
 FIREBASE_PROJECT_ID=your_project_id
@@ -193,7 +186,7 @@ backend/src/
 │   ├── filters/            # Global HTTP exception filter
 │   ├── guards/             # JwtAuthGuard, RolesGuard, CsrfGuard, ThrottlerGuard
 │   └── modules/            # JwtConfigModule
-├── config/                 # App configuration (DB, JWT, CORS, SMTP)
+├── config/                 # App configuration (DB, JWT, CORS, Resend)
 └── modules/
     ├── auth/               # Login, signup, profile, password management, Firebase OAuth
     ├── users/              # Core user entity and service
@@ -334,7 +327,7 @@ I contributed to the ECMS project through the development and design of the syst
 ### 📬 4. End-to-End Contact Management Module
 - **Public Inquiry Flow:** Implemented the public-facing contact form and database storage for incoming inquiries.
 - **Admin Management & Inquiries Dashboard:** Built an admin dashboard where messages can be viewed, filtered by status, and inspected in detail.
-- **Two-Way Communication:** Implemented the reply workflow enabling admins to reply to inquiries directly from the dashboard, which marks messages as replied and automatically triggers an email back to the original sender via SMTP.
+- **Two-Way Communication:** Implemented the reply workflow enabling admins to reply to inquiries directly from the dashboard, which marks messages as replied and automatically triggers an email back to the original sender via Resend.
 
 ---
 
@@ -358,8 +351,8 @@ I contributed to the ECMS project through the development and design of the syst
 ---
 
 ### ☁️ 8. Infrastructure, Deployment & Quality Assurance
-- **Cloud Database (AWS RDS):** Configured the backend to connect to a PostgreSQL database hosted on AWS RDS.
-- **Environment Configuration:** Centralized database, JWT, SMTP, and Cloudinary configurations into environment variables for multi-environment support.
+- **Cloud Database (Neon):** Configured the backend to connect to a PostgreSQL database hosted on Neon.
+- **Environment Configuration:** Centralized database, JWT, Resend, and Cloudinary configurations into environment variables for multi-environment support.
 - **Frontend Dashboard Components:** Built reusable components, layouts, and consistent navigation across admin, doctor, caregiver, and family dashboards.
 - **Testing & Documentation:** Improved system maintainability with backend unit tests, robust error handling, and detailed documentation of the architecture, setup process, and authentication flows.
 
